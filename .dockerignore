@@ -13,3 +13,7 @@ tests
 .env.*
 docker-compose.yml
 .pre-commit-config.yaml
+data
+.uv-cache
+mlruns
+*.db

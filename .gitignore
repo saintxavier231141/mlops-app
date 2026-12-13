@@ -22,3 +22,7 @@ htmlcov/
 Thumbs.db
 
 data/
+.uv-cache/
+mlruns/
+mlflow.db*
+catboost_info/

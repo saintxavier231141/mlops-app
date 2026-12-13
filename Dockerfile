@@ -19,10 +19,15 @@ RUN uv sync --frozen --no-default-groups --group web --no-editable
 
 FROM python:3.13-slim AS runtime
 
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
+
 ARG GIT_SHA=unknown
 ENV PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
-    APP_GIT_SHA=${GIT_SHA}
+    APP_GIT_SHA=${GIT_SHA} \
+    MPLCONFIGDIR=/tmp/matplotlib \
+    MLFLOW_ENABLE_ARTIFACTS_PROGRESS_BAR=false
 
 RUN groupadd --system app && useradd --system --gid app --no-create-home app
 

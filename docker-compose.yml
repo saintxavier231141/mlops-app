@@ -5,6 +5,38 @@ x-logging: &default-logging
     max-file: "3"
 
 services:
+  mlflow:
+    image: ghcr.io/mlflow/mlflow:v3.11.1
+    command:
+      - mlflow
+      - server
+      - --host
+      - 0.0.0.0
+      - --port
+      - "5000"
+      - --workers
+      - "1"
+      - --allowed-hosts
+      - "mlflow:5000,localhost:5000,127.0.0.1:5000"
+      - --backend-store-uri
+      - sqlite:////backend/mlflow.db
+      - --artifacts-destination
+      - /artifacts
+      - --serve-artifacts
+    ports:
+      - "127.0.0.1:5000:5000"
+    volumes:
+      - ./data/backend:/backend
+      - ./data/artifacts:/artifacts
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health',timeout=3)"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    networks:
+      - backend
+    logging: *default-logging
+
   app:
     build:
       context: .
@@ -14,10 +46,15 @@ services:
     container_name: mlops-app
     environment:
       APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+      APP_TRACKING_URI: http://mlflow:5000
+      APP_MODEL_ALIAS: ${APP_MODEL_ALIAS:-champion}
+      APP_MODEL_NAME: ${APP_MODEL_NAME:-walmart-demand}
       APP_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
     ports:
       - "8000:8000"
     depends_on:
+      mlflow:
+        condition: service_healthy
       db:
         condition: service_healthy
     networks:
@@ -27,7 +64,7 @@ services:
       resources:
         limits:
           cpus: "0.50"
-          memory: 256M
+          memory: 1536M
     logging: *default-logging
 
   db:
