@@ -14,6 +14,9 @@ class Settings(BaseSettings):
     health_timeout_s: float = 2.0
 
     git_sha: str = "unknown"
+    tracking_uri: str | None = None
+    model_name: str = "walmart-demand"
+    model_alias: str = "champion"
 
 
 @lru_cache

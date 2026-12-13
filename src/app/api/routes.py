@@ -1,13 +1,24 @@
-from fastapi import APIRouter, Request, Response, status
+import asyncio
+
+from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.config import get_settings
 from app.db import fetch_db_version
+from app.forecast import ForecastInput, ForecastOutput
 from app.health import check_all
 from app.schemas import HealthResponse, LivenessResponse, VersionResponse
 from app.version import get_app_version
 
 service_router = APIRouter(tags=["service"])
 api_router = APIRouter(prefix="/api/v1", tags=["api"])
+
+
+@service_router.post("/process")
+async def process(payload: ForecastInput, request: Request) -> ForecastOutput:
+    forecast = getattr(request.app.state, "forecast", None)
+    if forecast is None:
+        raise HTTPException(503, "Model unavailable")
+    return await asyncio.to_thread(forecast.predict, payload)
 
 
 @service_router.get("/healthz", response_model=LivenessResponse)

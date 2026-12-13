@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import time
 import uuid
@@ -9,6 +10,7 @@ from fastapi import FastAPI, Request, Response
 from app.api.routes import api_router, service_router
 from app.config import get_settings
 from app.db import create_engine
+from app.forecast import load_forecast
 from app.logging_config import setup_logging
 from app.version import get_app_version
 
@@ -20,10 +22,17 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
 
     app.state.engine = create_engine(settings.database_url)
-    logger.info("app started", extra={"version": get_app_version(), "git_sha": settings.git_sha})
-    yield
-    await app.state.engine.dispose()
-    logger.info("app stopped")
+    try:
+        app.state.forecast = None
+        if settings.tracking_uri:
+            app.state.forecast = await asyncio.to_thread(load_forecast, settings)
+        logger.info(
+            "app started", extra={"version": get_app_version(), "git_sha": settings.git_sha}
+        )
+        yield
+    finally:
+        await app.state.engine.dispose()
+        logger.info("app stopped")
 
 
 def create_app() -> FastAPI:
