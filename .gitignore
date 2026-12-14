@@ -26,3 +26,4 @@ data/
 mlruns/
 mlflow.db*
 catboost_info/
+/examples/load.jsonl

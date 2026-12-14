@@ -1,12 +1,123 @@
-x-logging: &default-logging
-  driver: json-file
-  options:
-    max-size: "10m"
-    max-file: "3"
+name: mlops-hw4
+
+x-queue: &queue
+  APP_RABBIT_URL: amqp://${RABBIT_USER:-forecast}:${RABBIT_PASSWORD:-${POSTGRES_PASSWORD}}@rabbit:5672/
+  APP_QUEUE: ${APP_QUEUE:-forecasts}
+  APP_QUEUE_LIMIT: ${APP_QUEUE_LIMIT:-30}
+  APP_INFERENCE_MS: ${APP_INFERENCE_MS:-250}
+  APP_CONCURRENCY: ${APP_CONCURRENCY:-2}
+  APP_ATTEMPTS: ${APP_ATTEMPTS:-3}
+
+x-runtime: &runtime
+  <<: *queue
+  APP_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
+  APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
+
+x-worker: &worker
+  <<: *runtime
+  APP_TRACKING_URI: http://mlflow:5000
+  APP_MODEL_ALIAS: ${APP_MODEL_ALIAS:-champion}
+  APP_MODEL_NAME: ${APP_MODEL_NAME:-walmart-demand}
+  OPENBLAS_NUM_THREADS: "1"
+  OMP_NUM_THREADS: "1"
+  MLFLOW_DISABLE_TELEMETRY: "true"
+
+x-services: &deps
+  db:
+    condition: service_healthy
+  rabbit:
+    condition: service_healthy
+
+x-common: &common
+  image: mlops-hw4:local
+  networks: [backend]
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
 
 services:
+  app:
+    <<: *common
+    build:
+      context: .
+      args:
+        GIT_SHA: ${GIT_SHA:-local}
+    environment: *runtime
+    ports:
+      - "127.0.0.1:8004:8000"
+    depends_on: *deps
+    mem_limit: 512m
+
+  worker:
+    <<: *common
+    environment:
+      <<: *worker
+      APP_PREFETCH: ${APP_PREFETCH:-${APP_CONCURRENCY:-2}}
+    command: ["python", "-m", "app.worker"]
+    depends_on:
+      <<: *deps
+      mlflow:
+        condition: service_healthy
+    stop_grace_period: 80s
+    mem_limit: 1536m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz',timeout=2)"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+      start_period: 40s
+
+  bench:
+    <<: *common
+    profiles: [bench]
+    command: ["python","-u","/bench/run.py"]
+    environment: *worker
+    volumes:
+      - ./experiments:/bench
+      - ./examples:/input:ro
+    healthcheck:
+      disable: true
+    depends_on:
+      <<: *deps
+      mlflow:
+        condition: service_healthy
+
+  source:
+    <<: *common
+    profiles: [batch]
+    command: ["python","-m","app.source","/input/tasks.jsonl","--batch","demo"]
+    environment: *queue
+    volumes:
+      - ./examples:/input:ro
+    healthcheck:
+      disable: true
+    depends_on:
+      rabbit:
+        condition: service_healthy
+
+  rabbit:
+    image: rabbitmq:4.1-management-alpine
+    hostname: rabbit
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:-forecast}
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASSWORD:-${POSTGRES_PASSWORD}}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    volumes:
+      - messages:/var/lib/rabbitmq
+    ports:
+      - "127.0.0.1:15672:15672"
+    networks: [backend]
+    healthcheck:
+      test: ["CMD","rabbitmq-diagnostics","-q","ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   mlflow:
-    image: ghcr.io/mlflow/mlflow:v3.11.1
+    <<: *common
+    working_dir: /tmp
     command:
       - mlflow
       - server
@@ -17,59 +128,27 @@ services:
       - --workers
       - "1"
       - --allowed-hosts
-      - "mlflow:5000,localhost:5000,127.0.0.1:5000"
+      - "mlflow:5000,localhost:5004,127.0.0.1:5004,127.0.0.1:5000"
       - --backend-store-uri
       - sqlite:////backend/mlflow.db
       - --artifacts-destination
       - /artifacts
       - --serve-artifacts
+    environment:
+      MLFLOW_DISABLE_TELEMETRY: "true"
     ports:
-      - "127.0.0.1:5000:5000"
+      - "127.0.0.1:5004:5000"
     volumes:
-      - ./data/backend:/backend
-      - ./data/artifacts:/artifacts
+      - ${MLFLOW_DIR:-./data/hw4}/backend:/backend
+      - ${MLFLOW_DIR:-./data/hw4}/artifacts:/artifacts
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health',timeout=3)"]
       interval: 5s
       timeout: 5s
       retries: 20
-    networks:
-      - backend
-    logging: *default-logging
-
-  app:
-    build:
-      context: .
-      args:
-        GIT_SHA: ${GIT_SHA:-local}
-    image: mlops-app:local
-    container_name: mlops-app
-    environment:
-      APP_LOG_LEVEL: ${APP_LOG_LEVEL:-INFO}
-      APP_TRACKING_URI: http://mlflow:5000
-      APP_MODEL_ALIAS: ${APP_MODEL_ALIAS:-champion}
-      APP_MODEL_NAME: ${APP_MODEL_NAME:-walmart-demand}
-      APP_DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB}
-    ports:
-      - "8000:8000"
-    depends_on:
-      mlflow:
-        condition: service_healthy
-      db:
-        condition: service_healthy
-    networks:
-      - backend
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 1536M
-    logging: *default-logging
 
   db:
     image: postgres:16.4-alpine
-    container_name: mlops-db
     environment:
       POSTGRES_USER: ${POSTGRES_USER:?set POSTGRES_USER in .env}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
@@ -81,18 +160,12 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    networks:
-      - backend
-    restart: unless-stopped
-    deploy:
-      resources:
-        limits:
-          cpus: "0.50"
-          memory: 512M
-    logging: *default-logging
+    networks: [backend]
+    mem_limit: 512m
 
 volumes:
   pgdata:
+  messages:
 
 networks:
   backend:

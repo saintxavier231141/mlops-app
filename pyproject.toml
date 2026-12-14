@@ -19,6 +19,9 @@ web = [
     "catboost>=1.2.8",
     "lightgbm>=4.6",
     "numpy>=2.1,<2.4",
+    "faststream[rabbit]>=0.6,<0.7",
+    "aio-pika>=9.5,<10",
+    "psutil>=6",
 ]
 dev = [
     "ruff>=0.17",
@@ -27,6 +30,7 @@ dev = [
     "pytest-cov>=6.0",
     "httpx>=0.28",
     "pre-commit>=4.0",
+    "testcontainers[rabbitmq]>=4.10,<5",
 ]
 train = [
     "matplotlib>=3.9",

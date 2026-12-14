@@ -1,24 +1,38 @@
-import asyncio
+import math
+from uuid import UUID
 
 from fastapi import APIRouter, HTTPException, Request, Response, status
 
 from app.config import get_settings
 from app.db import fetch_db_version
-from app.forecast import ForecastInput, ForecastOutput
+from app.forecast import ForecastInput
 from app.health import check_all
 from app.schemas import HealthResponse, LivenessResponse, VersionResponse
+from app.tasks import Status, Task
 from app.version import get_app_version
 
 service_router = APIRouter(tags=["service"])
 api_router = APIRouter(prefix="/api/v1", tags=["api"])
 
 
-@service_router.post("/process")
-async def process(payload: ForecastInput, request: Request) -> ForecastOutput:
-    forecast = getattr(request.app.state, "forecast", None)
-    if forecast is None:
-        raise HTTPException(503, "Model unavailable")
-    return await asyncio.to_thread(forecast.predict, payload)
+@api_router.post("/tasks", status_code=202)
+async def submit(payload: ForecastInput, request: Request, response: Response) -> Status:
+    publisher = getattr(request.app.state, "publisher", None)
+    task = Task(inputs=payload)
+    if publisher is None or not await publisher.send(task):
+        delay = max(1, math.ceil(get_settings().inference_ms / 1000))
+        raise HTTPException(503, "Queue unavailable", headers={"Retry-After": str(delay)})
+    await request.app.state.storage.pending(task)
+    response.headers["Location"] = f"/api/v1/tasks/{task.id}"
+    return Status(id=task.id, status="PENDING")
+
+
+@api_router.get("/tasks/{task_id}")
+async def task_status(task_id: UUID, request: Request) -> Status:
+    row = await request.app.state.storage.read(task_id)
+    if not row:
+        raise HTTPException(404, "Unknown task")
+    return Status.model_validate(row)
 
 
 @service_router.get("/healthz", response_model=LivenessResponse)
