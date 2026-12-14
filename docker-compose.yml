@@ -110,7 +110,7 @@ services:
       - "127.0.0.1:15672:15672"
     networks: [backend]
     healthcheck:
-      test: ["CMD","rabbitmq-diagnostics","-q","ping"]
+      test: ["CMD","rabbitmq-diagnostics","-q","check_port_listener","5672"]
       interval: 5s
       timeout: 5s
       retries: 20
