@@ -1,0 +1,748 @@
+{
+  "uid": "pipeline",
+  "title": "Конвейер",
+  "schemaVersion": 40,
+  "version": 1,
+  "refresh": "5s",
+  "timezone": "browser",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "tags": [
+    "MLOps"
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "worker",
+        "label": "Воркер",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prom"
+        },
+        "query": "label_values(worker_active, instance)",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".*",
+        "multi": true,
+        "current": {
+          "text": "Все",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Очередь RabbitMQ",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: задач",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never"
+          }
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "Лимит"
+            },
+            "properties": [
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "red"
+                }
+              },
+              {
+                "id": "custom.lineStyle",
+                "value": {
+                  "fill": "dash",
+                  "dash": [
+                    6,
+                    6
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rabbitmq_queue_messages_ready{queue=~\".+[.][0-9]+\"})",
+          "legendFormat": "Ожидают",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        },
+        {
+          "refId": "B",
+          "expr": "max(pipeline_queue_limit)",
+          "legendFormat": "Лимит",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rabbitmq_queue_messages_unacked{queue=~\".+[.][0-9]+\"})",
+          "legendFormat": "Выданы",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Скорость обработки",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(source_published_total[20s]))",
+          "legendFormat": "Источник",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(worker_tasks_total{outcome=\"ok\"}[20s]))",
+          "legendFormat": "Все воркеры",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (instance) (rate(worker_tasks_total{outcome=\"ok\",instance=~\"$worker\"}[20s]))",
+          "legendFormat": "Воркер {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Время прогноза",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5,sum by (le)(rate(worker_inference_seconds_bucket{instance=~\"$worker\"}[30s])))",
+          "legendFormat": "p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95,sum by (le)(rate(worker_inference_seconds_bucket{instance=~\"$worker\"}[30s])))",
+          "legendFormat": "p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99,sum by (le)(rate(worker_inference_seconds_bucket{instance=~\"$worker\"}[30s])))",
+          "legendFormat": "p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": true
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Время ответа API",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "histogram_quantile(0.5,sum by (le)(rate(api_response_seconds_bucket[30s])))",
+          "legendFormat": "p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95,sum by (le)(rate(api_response_seconds_bucket[30s])))",
+          "legendFormat": "p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": true
+        },
+        {
+          "refId": "C",
+          "expr": "histogram_quantile(0.99,sum by (le)(rate(api_response_seconds_bucket[30s])))",
+          "legendFormat": "p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": true
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Память процессов · RSS",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "pipeline_rss_bytes{job=\"source\"}",
+          "legendFormat": "Источник",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        },
+        {
+          "refId": "B",
+          "expr": "pipeline_rss_bytes{job=\"worker\",instance=~\"$worker\"}",
+          "legendFormat": "Воркер {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "Доля ответов HTTP 503",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum(rate(api_requests_total{status=\"503\"}[20s])) or vector(0)) / clamp_min(sum(rate(api_requests_total[20s])) or vector(0),0.000001)",
+          "legendFormat": "HTTP 503",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Отказы и повторы",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(source_rejected_total[20s]))",
+          "legendFormat": "Отказы RabbitMQ",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        },
+        {
+          "refId": "B",
+          "expr": "sum(rate(worker_redeliveries_total{instance=~\"$worker\"}[20s]))",
+          "legendFormat": "Повторные доставки",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        },
+        {
+          "refId": "C",
+          "expr": "sum(rate(worker_tasks_total{outcome=\"error\",instance=~\"$worker\"}[20s]))",
+          "legendFormat": "Ошибки воркера",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Очередь недоставленных сообщений",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: задач",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rabbitmq_queue_messages_ready{queue=~\".+[.]dlq\"})",
+          "legendFormat": "DLQ",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        },
+        {
+          "refId": "B",
+          "expr": "clamp_min(delta((sum(rabbitmq_queue_messages_ready{queue=~\".+[.]dlq\"}))[1m:3s]),0)",
+          "legendFormat": "Прирост за минуту",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Активные задачи",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "suffix: задач",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "worker_active{instance=~\"$worker\"}",
+          "legendFormat": "Воркер {{instance}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": false
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "Время до записи результата",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prom"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "min": 0,
+          "custom": {
+            "lineWidth": 2,
+            "fillOpacity": 7,
+            "showPoints": "never"
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(rate(task_duration_seconds_sum{instance=~\"$worker\"}[20s])) / sum(rate(task_duration_seconds_count{instance=~\"$worker\"}[20s]))",
+          "legendFormat": "Среднее",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": true
+        },
+        {
+          "refId": "B",
+          "expr": "histogram_quantile(0.95,sum by (le)(rate(task_duration_seconds_bucket{instance=~\"$worker\"}[30s])))",
+          "legendFormat": "p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prom"
+          },
+          "range": true,
+          "exemplar": true
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Последние ошибки",
+      "type": "logs",
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 24,
+        "h": 9
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "none",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "{service=~\"api|source|worker\",level=~\"ERROR|CRITICAL\"}",
+          "legendFormat": "",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "maxLines": 100
+        }
+      ]
+    }
+  ]
+}

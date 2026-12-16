@@ -18,7 +18,7 @@ api_router = APIRouter(prefix="/api/v1", tags=["api"])
 @api_router.post("/tasks", status_code=202)
 async def submit(payload: ForecastInput, request: Request, response: Response) -> Status:
     publisher = getattr(request.app.state, "publisher", None)
-    task = Task(inputs=payload)
+    task = Task(id=request.state.task_id, inputs=payload)
     if publisher is None or not await publisher.send(task):
         delay = max(1, math.ceil(get_settings().inference_ms / 1000))
         raise HTTPException(503, "Queue unavailable", headers={"Retry-After": str(delay)})

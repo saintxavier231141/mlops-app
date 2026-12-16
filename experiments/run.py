@@ -91,7 +91,10 @@ async def publish(batch, path, settings, progress):
     )
     progress["pid"] = proc
     async for line in proc.stdout:
-        progress["sent"] = json.loads(line)["row"]
+        event = json.loads(line)
+        if event["msg"] != "published":
+            continue
+        progress["sent"] = event["row"]
         progress["last"] = time.monotonic()
     if await proc.wait():
         raise RuntimeError("Source failed")

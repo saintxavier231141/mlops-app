@@ -1,6 +1,15 @@
-name: mlops-hw4
+name: mlops-hw5
 
 x-queue: &queue
+  LOG_LEVEL: ${LOG_LEVEL:-INFO}
+  OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-false}
+  OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://collector:4318}
+  OTEL_EXPORTER_OTLP_TIMEOUT: "1"
+  OTEL_BSP_SCHEDULE_DELAY: "1000"
+  OTEL_METRIC_EXPORT_INTERVAL: "2000"
+  OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-always_on}
+  OTEL_SERVICE_VERSION: ${OTEL_SERVICE_VERSION:-0.1.0}
+  OTEL_ENVIRONMENT: ${OTEL_ENVIRONMENT:-dev}
   APP_RABBIT_URL: amqp://${RABBIT_USER:-forecast}:${RABBIT_PASSWORD:-${POSTGRES_PASSWORD}}@rabbit:5672/
   APP_QUEUE: ${APP_QUEUE:-forecasts}
   APP_QUEUE_LIMIT: ${APP_QUEUE_LIMIT:-30}
@@ -16,6 +25,8 @@ x-runtime: &runtime
 x-worker: &worker
   <<: *runtime
   APP_TRACKING_URI: http://mlflow:5000
+  MLFLOW_ENABLE_OTLP_EXPORTER: "false"
+  MLFLOW_CONFIGURE_LOGGING: "false"
   APP_MODEL_ALIAS: ${APP_MODEL_ALIAS:-champion}
   APP_MODEL_NAME: ${APP_MODEL_NAME:-walmart-demand}
   OPENBLAS_NUM_THREADS: "1"
@@ -29,13 +40,28 @@ x-services: &deps
     condition: service_healthy
 
 x-common: &common
-  image: mlops-hw4:local
+  image: mlops-hw5:local
   networks: [backend]
   logging:
     driver: json-file
     options:
       max-size: "10m"
       max-file: "3"
+
+x-observer: &observer
+  networks: [backend]
+  restart: on-failure
+  logging:
+    driver: json-file
+    options:
+      max-size: "5m"
+      max-file: "2"
+
+x-check: &check
+  interval: 5s
+  timeout: 4s
+  retries: 22
+  start_period: 10s
 
 services:
   app:
@@ -44,9 +70,12 @@ services:
       context: .
       args:
         GIT_SHA: ${GIT_SHA:-local}
-    environment: *runtime
+    environment:
+      <<: *runtime
+      OTEL_SERVICE_NAME: api
+      OTEL_SERVICE_INSTANCE_ID: api
     ports:
-      - "127.0.0.1:8004:8000"
+      - "127.0.0.1:8005:8000"
     depends_on: *deps
     mem_limit: 512m
 
@@ -54,6 +83,7 @@ services:
     <<: *common
     environment:
       <<: *worker
+      OTEL_SERVICE_NAME: worker
       APP_PREFETCH: ${APP_PREFETCH:-${APP_CONCURRENCY:-2}}
     command: ["python", "-m", "app.worker"]
     depends_on:
@@ -73,7 +103,10 @@ services:
     <<: *common
     profiles: [bench]
     command: ["python","-u","/bench/run.py"]
-    environment: *worker
+    environment:
+      <<: *worker
+      OTEL_SDK_DISABLED: "true"
+      LOG_LEVEL: INFO
     volumes:
       - ./experiments:/bench
       - ./examples:/input:ro
@@ -88,7 +121,10 @@ services:
     <<: *common
     profiles: [batch]
     command: ["python","-m","app.source","/input/tasks.jsonl","--batch","demo"]
-    environment: *queue
+    environment:
+      <<: *queue
+      OTEL_SERVICE_NAME: source
+      OTEL_SERVICE_INSTANCE_ID: source
     volumes:
       - ./examples:/input:ro
     healthcheck:
@@ -106,8 +142,9 @@ services:
       RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
     volumes:
       - messages:/var/lib/rabbitmq
+      - ./observability/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     ports:
-      - "127.0.0.1:15672:15672"
+      - "127.0.0.1:15675:15672"
     networks: [backend]
     healthcheck:
       test: ["CMD","rabbitmq-diagnostics","-q","check_port_listener","5672"]
@@ -128,7 +165,7 @@ services:
       - --workers
       - "1"
       - --allowed-hosts
-      - "mlflow:5000,localhost:5004,127.0.0.1:5004,127.0.0.1:5000"
+      - "mlflow:5000,localhost:5005,127.0.0.1:5005,127.0.0.1:5000"
       - --backend-store-uri
       - sqlite:////backend/mlflow.db
       - --artifacts-destination
@@ -137,10 +174,10 @@ services:
     environment:
       MLFLOW_DISABLE_TELEMETRY: "true"
     ports:
-      - "127.0.0.1:5004:5000"
+      - "127.0.0.1:5005:5000"
     volumes:
-      - ${MLFLOW_DIR:-./data/hw4}/backend:/backend
-      - ${MLFLOW_DIR:-./data/hw4}/artifacts:/artifacts
+      - ${MLFLOW_DIR:-./data/hw5}/backend:/backend
+      - ${MLFLOW_DIR:-./data/hw5}/artifacts:/artifacts
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health',timeout=3)"]
       interval: 5s
@@ -163,7 +200,97 @@ services:
     networks: [backend]
     mem_limit: 512m
 
+  vector:
+    <<: *observer
+    depends_on:
+      loki:
+        condition: service_healthy
+    image: timberio/vector:${VECTOR_VERSION:-0.48.0-alpine}
+    profiles: [logs, observability]
+    mem_limit: 96m
+    environment:
+      PROJECT_NAME: ${COMPOSE_PROJECT_NAME}
+      VECTOR_THREADS: "1"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./observability/vector.yaml:/etc/vector/vector.yaml:ro
+
+  loki:
+    <<: *observer
+    profiles: [logs, observability]
+    mem_limit: 320m
+    image: grafana/loki:${LOKI_VERSION:-3.5.3}
+    command: ["-config.file=/etc/loki.yaml"]
+    volumes:
+      - ./observability/loki.yaml:/etc/loki.yaml:ro
+      - logs:/loki
+    healthcheck:
+      <<: *check
+      test: ["CMD", "/busybox/wget", "-qO-", "http://127.0.0.1:3100/ready"]
+
+  tempo:
+    <<: *observer
+    profiles: [traces, observability]
+    mem_limit: 320m
+    image: grafana/tempo:${TEMPO_VERSION:-2.8.1}
+    command: ["-config.file=/etc/tempo.yaml"]
+    volumes:
+      - ./observability/tempo.yaml:/etc/tempo.yaml:ro
+      - traces:/var/tempo
+    healthcheck:
+      <<: *check
+      test: ["CMD", "/busybox/wget", "-qO-", "http://127.0.0.1:3200/ready"]
+
+  collector:
+    <<: *observer
+    image: otel/opentelemetry-collector-contrib:${COLLECTOR_VERSION:-0.130.0}
+    profiles: [traces, metrics, observability]
+    mem_limit: 192m
+    command: ["--config=/etc/collector.yaml"]
+    volumes:
+      - ./observability/collector.yaml:/etc/collector.yaml:ro
+
+  prometheus:
+    <<: *observer
+    image: prom/prometheus:${PROMETHEUS_VERSION:-v3.5.0}
+    profiles: [metrics, observability]
+    mem_limit: 192m
+    command: ["--config.file=/etc/prometheus.yml","--storage.tsdb.path=/prometheus","--storage.tsdb.retention.time=48h","--enable-feature=exemplar-storage"]
+    volumes:
+      - ./observability/prometheus.yaml:/etc/prometheus.yml:ro
+      - metrics:/prometheus
+    healthcheck:
+      <<: *check
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/ready"]
+
+  grafana:
+    <<: *observer
+    image: grafana/grafana:${GRAFANA_VERSION:-11.6.5}
+    profiles: [observability]
+    mem_limit: 320m
+    ports:
+      - "127.0.0.1:3005:3000"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-${POSTGRES_PASSWORD}}
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /etc/dashboards/pipeline.json
+    volumes:
+      - grafana:/var/lib/grafana
+      - ./observability/grafana/provisioning/datasources:/etc/grafana/provisioning/datasources:ro
+      - ./observability/grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards:ro
+      - ./observability/grafana/provisioning/alerting:/etc/grafana/provisioning/alerting:ro
+      - ./observability/grafana/dashboards:/etc/dashboards:ro
+    healthcheck:
+      <<: *check
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+
 volumes:
+  logs:
+  metrics:
+  traces:
+  grafana:
   pgdata:
   messages:
 

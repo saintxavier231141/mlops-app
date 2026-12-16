@@ -1,0 +1,32 @@
+sources:
+  containers:
+    type: docker_logs
+    include_labels:
+      - com.docker.compose.project=${PROJECT_NAME}
+transforms:
+  events:
+    type: remap
+    drop_on_error: true
+    inputs: [containers]
+    source: |
+      if .label."com.docker.compose.project" != "${PROJECT_NAME}" { abort }
+      service = .label."com.docker.compose.service"
+      if !includes(["app", "worker", "source"], service) { abort }
+      . = parse_json!(.message)
+      if !exists(.service) || !exists(.level) || !exists(.env) { abort }
+sinks:
+  loki:
+    type: loki
+    inputs: [events]
+    endpoint: http://loki:3100
+    encoding:
+      codec: json
+    labels:
+      service: "{{ service }}"
+      env: "{{ env }}"
+      level: "{{ level }}"
+    batch:
+      timeout_secs: 1
+    buffer:
+      max_events: 2048
+      when_full: drop_newest
