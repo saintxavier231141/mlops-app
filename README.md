@@ -1,82 +1,45 @@
 # mlops-app
 
-Учебное асинхронное веб-приложение курса MLOps: FastAPI + PostgreSQL, тесты,
-Docker, pre-commit, CI/CD с публикацией образа в GitHub Container Registry.
+Сервис на FastAPI для проверки доступности PostgreSQL.
 
-## Ручки
+## Запуск
 
-| Метод | Путь | Что делает |
-|---|---|---|
-| GET | `/healthz` | Liveness: процесс жив. Внешние системы не трогает, отвечает мгновенно |
-| GET | `/api/v1/version` | Имя, версия приложения и git-коммит, из которого собран образ |
-| GET | `/api/v1/health` | End-to-end проверка: версия PostgreSQL и время её ответа. 200 — всё ок, 503 — компонент недоступен |
-
-Swagger: http://localhost:8000/docs
-
-## Структура
-
-```
-src/app/
-  main.py            сборка FastAPI, lifespan (движок БД), middleware логов
-  config.py          настройки из переменных окружения (APP_*)
-  version.py         версия из метаданных пакета (источник — pyproject.toml)
-  db.py              асинхронный движок SQLAlchemy + asyncpg
-  health.py          параллельный опрос компонентов с таймаутом и замером времени
-  logging_config.py  JSON-логи в stdout
-  schemas.py         pydantic-схемы ответов
-  api/routes.py      ручки
-tests/               pytest + httpx, успешные и аварийные сценарии
-```
-
-## Локальный запуск
-
-Нужны [uv](https://docs.astral.sh/uv/) и Docker.
+Скопируйте `.env.example` в `.env` и задайте пароль в `POSTGRES_PASSWORD`.
+Из корня проекта запустите приложение и базу данных.
 
 ```bash
-uv sync                          # зависимости групп web + dev (по uv.lock)
-uv run pre-commit install        # хуки перед каждым коммитом
-cp .env.example .env             # задать пароль БД
-docker compose up -d --build     # приложение + PostgreSQL
-curl localhost:8000/api/v1/health
-docker compose logs -f app       # JSON-логи
-docker compose down              # остановить (данные БД останутся в volume)
+docker compose up -d --build
+curl http://localhost:8000/api/v1/health
 ```
 
-Проверки как в CI:
+Если база доступна, в ответе будут версия PostgreSQL и время выполнения запроса.
+При ошибке подключения или таймауте сервис вернёт HTTP 503.
+
+- `GET /healthz` проверяет, отвечает ли приложение, без обращения к базе.
+- `GET /api/v1/version` возвращает имя приложения, версию и идентификатор коммита. При локальной сборке по умолчанию в поле `git_sha` будет `local`.
+
+Все запросы можно выполнить в [Swagger UI](http://localhost:8000/docs).
+
+Чтобы остановить сервис и базу, выполните `docker compose down`. Данные останутся в томе `pgdata`.
+
+## Проверки
 
 ```bash
+uv sync
+uv run pre-commit install
 uv run ruff check .
 uv run ruff format --check .
-uv run pytest                    # с покрытием, порог 80%
+uv run pytest
 ```
 
-## CI/CD
+Минимальное покрытие тестами составляет 80%.
 
-- **CI** (`.github/workflows/ci.yml`) — на каждый push и pull request: ruff (lint и format),
-  все pre-commit хуки, тесты с покрытием (ниже 80% пайплайн падает), пробная сборка Docker-образа.
-- **CD** (`.github/workflows/cd.yml`) — сначала прогоняет CI, и только если он зелёный:
-  собирает образ, проверяет, что контейнер стартует и отдаёт ту же версию, что в `pyproject.toml`,
-  и публикует его в `ghcr.io/<владелец>/<репозиторий>`.
+## Сборка образа
 
-| Событие | Теги образа |
-|---|---|
-| push в `main` | `main`, `sha-<коммит>` |
-| git-тег `v0.2.0` | `0.2.0`, `0.2`, `latest`, `sha-<коммит>` |
+После проверок GitHub Actions публикует образ в `ghcr.io/saintxavier231141/mlops-app`.
+Для ветки `main` используются теги `main` и `sha-<короткий хеш коммита>`.
+Если изменились только Markdown-файлы, публикация пропускается.
 
-Выпуск новой версии:
-
-```bash
-# 1. поменять version в pyproject.toml, например на 0.2.0
-uv lock
-git commit -am "release 0.2.0"
-git tag v0.2.0
-git push && git push --tags
-```
-
-## Версия приложения
-
-Версия задаётся в одном месте — `pyproject.toml`. Приложение читает её из метаданных
-установленного пакета (`importlib.metadata`), CD берёт её оттуда же для тега образа и
-падает, если git-тег не совпадает с версией. Поэтому образ `0.2.0` гарантированно
-отвечает `"version": "0.2.0"`. Коммит, из которого собран образ, передаётся через
-`--build-arg GIT_SHA` и виден в поле `git_sha`.
+Для релиза обновите версию в `pyproject.toml`, выполните `uv lock` и закоммитьте оба файла.
+Затем отправьте коммит и тег с префиксом `v` на GitHub. Например, для версии `0.2.0` нужен тег `v0.2.0`.
+Если версии в теге, `pyproject.toml` и ответе `/api/v1/version` расходятся, сборка не публикуется.
