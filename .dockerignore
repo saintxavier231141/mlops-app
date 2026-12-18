@@ -17,3 +17,9 @@ data
 .uv-cache
 mlruns
 *.db
+**/*.key
+**/*.pem
+**/.env*
+**/secrets
+**/.secrets
+**/*.secret

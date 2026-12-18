@@ -8,6 +8,7 @@ dependencies = []
 
 [dependency-groups]
 web = [
+    "httpx>=0.28",
     "fastapi>=0.115",
     "uvicorn[standard]>=0.32",
     "pydantic-settings>=2.6",

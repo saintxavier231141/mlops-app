@@ -17,6 +17,7 @@ from app.config import get_settings
 from app.db import create_engine
 from app.forecast import load_forecast
 from app.logging_config import bind_task, setup_logging
+from app.scenarios import Scenario, Scenarios
 from app.storage import Storage
 from app.tasks import Task, broker_for, declare, queues
 from app.telemetry import failure, monitor, propagator, tel
@@ -176,6 +177,7 @@ async def running(app, settings):
         with ThreadPoolExecutor(max_workers=settings.concurrency) as pool:
             worker = Worker(settings, storage, forecast, pool)
             app.state.worker = worker
+            app.state.scenarios = Scenarios(settings, forecast)
             subscribe(broker, settings, worker)
             try:
                 await broker.connect()
@@ -193,6 +195,12 @@ async def running(app, settings):
 app = FastAPI(lifespan=lifespan)
 
 
+@app.post("/scenario")
+async def scenario(item: Scenario):
+    async with app.state.worker.slots:
+        return await app.state.scenarios.calculate(item)
+
+
 @app.get("/healthz")
 async def health():
     worker = app.state.worker
@@ -201,4 +209,10 @@ async def health():
 
 if __name__ == "__main__":
     setup_logging(get_settings().log_level, "worker")
-    uvicorn.run(app, log_config=None, port=get_settings().worker_port, access_log=False)
+    uvicorn.run(
+        app,
+        host=get_settings().worker_host,
+        log_config=None,
+        port=get_settings().worker_port,
+        access_log=False,
+    )

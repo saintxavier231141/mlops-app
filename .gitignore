@@ -27,3 +27,8 @@ mlruns/
 mlflow.db*
 catboost_info/
 /examples/load.jsonl
+*.key
+*.pem
+secrets/
+.secrets/
+*.secret

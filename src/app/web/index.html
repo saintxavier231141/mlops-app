@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Прогноз продаж · M5</title>
+  <link rel="stylesheet" href="/chat.css">
+  <script defer src="/chat.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><svg viewBox="0 0 32 32" width="32" height="32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#086450"/><path d="M8 23v-6m8 6V12m8 11V7" stroke="#dcffa7" stroke-width="4" stroke-linecap="round"/></svg>Прогноз продаж</div>
+    <button id="restart">↺ Новый чат</button>
+  </header>
+  <main>
+    <details open id="data">
+      <summary>Данные товара <span>M5</span></summary>
+      <form id="inputs">
+        <fieldset><legend>Продажи, шт.</legend><div id="sales"></div></fieldset>
+        <fieldset><legend>Цена</legend><div id="prices"></div></fieldset>
+        <fieldset><legend>Календарь</legend><div id="calendar"></div></fieldset>
+        <button id="reset" type="button">Вернуть пример</button>
+      </form>
+    </details>
+    <section>
+      <div id="history" role="log" aria-live="polite">
+        <div id="welcome">
+          <div class="overline">Walmart M5 &nbsp; / &nbsp; 28 дней</div>
+          <h1>Сколько товара<br>купят за 28 дней?</h1>
+          <p>Проверьте спрос на примере из M5 или укажите свои данные. Каждый расчёт относится к одному товару в одном магазине.</p>
+          <div id="ideas">
+            <button>Спрогнозируй продажи</button>
+            <button>Что изменится при росте цены на 15%?</button>
+            <button>Хватит ли 50 штук?</button>
+            <button>Сравни LightGBM и CatBoost</button>
+            <button>Насколько точны модели?</button>
+          </div>
+        </div>
+      </div>
+      <div class="bottom">
+        <div id="state"></div>
+        <form id="ask">
+          <textarea rows="2" id="question" aria-label="Вопрос о прогнозе" placeholder="Задайте вопрос о продажах…" maxlength="600" required></textarea>
+          <button type="submit" aria-label="Отправить"><svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
+        </form>
+        <small>Текст вопроса отправляется в OpenAI. Числа из формы обрабатываются локально.</small>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

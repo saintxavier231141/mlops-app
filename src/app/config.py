@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     inference_ms: int = Field(default=250, ge=0, le=30000)
     attempts: int = Field(default=3, ge=1, le=10)
     publish_timeout: float = Field(default=1, gt=0)
+    worker_host: str = "127.0.0.1"
     worker_port: int = Field(default=8000, ge=1, le=65535)
 
     @property

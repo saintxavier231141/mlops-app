@@ -1,4 +1,4 @@
-name: mlops-hw5
+name: mlops-hw6
 
 x-queue: &queue
   LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -40,7 +40,7 @@ x-services: &deps
     condition: service_healthy
 
 x-common: &common
-  image: mlops-hw5:local
+  image: mlops-hw6:local
   networks: [backend]
   logging:
     driver: json-file
@@ -74,8 +74,11 @@ services:
       <<: *runtime
       OTEL_SERVICE_NAME: api
       OTEL_SERVICE_INSTANCE_ID: api
+      CHAT_MODEL: ${CHAT_MODEL:-gpt-4.1-mini}
+    secrets:
+      - openai_key
     ports:
-      - "127.0.0.1:8005:8000"
+      - "127.0.0.1:8006:8000"
     depends_on: *deps
     mem_limit: 512m
 
@@ -83,6 +86,7 @@ services:
     <<: *common
     environment:
       <<: *worker
+      APP_WORKER_HOST: "0.0.0.0"
       OTEL_SERVICE_NAME: worker
       APP_PREFETCH: ${APP_PREFETCH:-${APP_CONCURRENCY:-2}}
     command: ["python", "-m", "app.worker"]
@@ -144,7 +148,7 @@ services:
       - messages:/var/lib/rabbitmq
       - ./observability/enabled_plugins:/etc/rabbitmq/enabled_plugins:ro
     ports:
-      - "127.0.0.1:15675:15672"
+      - "127.0.0.1:15676:15672"
     networks: [backend]
     healthcheck:
       test: ["CMD","rabbitmq-diagnostics","-q","check_port_listener","5672"]
@@ -165,7 +169,7 @@ services:
       - --workers
       - "1"
       - --allowed-hosts
-      - "mlflow:5000,localhost:5005,127.0.0.1:5005,127.0.0.1:5000"
+      - "mlflow:5000,localhost:5006,127.0.0.1:5006,127.0.0.1:5000"
       - --backend-store-uri
       - sqlite:////backend/mlflow.db
       - --artifacts-destination
@@ -174,10 +178,10 @@ services:
     environment:
       MLFLOW_DISABLE_TELEMETRY: "true"
     ports:
-      - "127.0.0.1:5005:5000"
+      - "127.0.0.1:5006:5000"
     volumes:
-      - ${MLFLOW_DIR:-./data/hw5}/backend:/backend
-      - ${MLFLOW_DIR:-./data/hw5}/artifacts:/artifacts
+      - ${MLFLOW_DIR:-./data/hw6}/backend:/backend
+      - ${MLFLOW_DIR:-./data/hw6}/artifacts:/artifacts
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/health',timeout=3)"]
       interval: 5s
@@ -269,7 +273,7 @@ services:
     profiles: [observability]
     mem_limit: 320m
     ports:
-      - "127.0.0.1:3005:3000"
+      - "127.0.0.1:3006:3000"
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-${POSTGRES_PASSWORD}}
       GF_ANALYTICS_REPORTING_ENABLED: "false"
@@ -293,6 +297,10 @@ volumes:
   grafana:
   pgdata:
   messages:
+
+secrets:
+  openai_key:
+    file: ${OPENAI_KEY_FILE:-${USERPROFILE:-${HOME:-.}}/.config/mlops-app/openai.key}
 
 networks:
   backend:
